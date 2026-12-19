@@ -1,0 +1,5 @@
+bonjour
+
+Ceci est un fichier de test pour le module LLM.
+Scénario : vérifier le traitement d’un texte simple.
+Réponse attendue : le système doit reconnaître ce fichier comme une entrée valide.

@@ -1,0 +1,5 @@
+bonjour
+
+Ceci est un fichier de test pour le dossier des nœuds IA.
+Scénario : vérifier la présence d’une entrée textuelle simple.
+Réponse attendue : le fichier doit être reconnu comme contenant des données de test valides.
