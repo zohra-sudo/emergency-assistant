@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Test - Assistant premiers secours</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 640px; margin: 2rem auto; padding: 0 1rem; }
+    #log { border: 1px solid #ccc; border-radius: 8px; padding: 1rem; height: 380px; overflow-y: auto; margin-bottom: 1rem; }
+    .user { text-align: right; color: #0b5; margin: .5rem 0; }
+    .bot { margin: .5rem 0; }
+    .banner { background: #fee; border: 1px solid #c33; padding: .5rem; border-radius: 6px; margin: .5rem 0; }
+    .row { display: flex; gap: .5rem; }
+    input { flex: 1; padding: .6rem; }
+    button { padding: .6rem 1rem; cursor: pointer; }
+    button.rec { background: #c33; color: #fff; }
+  </style>
+</head>
+<body>
+  <h2>Assistant premiers secours (prototype)</h2>
+  <div id="log"></div>
+  <div class="row">
+    <input id="msg" placeholder="Décrivez la situation..." />
+    <button id="send">Envoyer</button>
+    <button id="mic">🎤</button>
+  </div>
+
+  <script>
+    const sessionId = crypto.randomUUID();
+    const log = document.getElementById("log");
+    const msg = document.getElementById("msg");
+    const micBtn = document.getElementById("mic");
+
+    function add(cls, text) {
+      const div = document.createElement("div");
+      div.className = cls;
+      div.textContent = text;
+      log.appendChild(div);
+      log.scrollTop = log.scrollHeight;
+    }
+
+    async function speak(text) {
+      try {
+        const res = await fetch("/api/voice/tts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text }),
+        });
+        if (!res.ok) return;
+        const blob = await res.blob();
+        new Audio(URL.createObjectURL(blob)).play();
+      } catch (e) {
+        console.error("TTS error", e);
+      }
+    }
+
+    async function sendMessage(text, withVoice) {
+      add("user", text);
+      try {
+        const res = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ session_id: sessionId, message: text }),
+        });
+        const data = await res.json();
+        if (data.banner) add("banner", data.banner);
+        add("bot", data.reply);
+        if (withVoice) speak(data.speak_text);
+      } catch (e) {
+        add("bot", "Erreur de connexion. Appelez le 141, le 15 ou le 112.");
+      }
+    }
+
+    document.getElementById("send").onclick = () => {
+      const t = msg.value.trim();
+      if (!t) return;
+      msg.value = "";
+      sendMessage(t, false);
+    };
+    msg.addEventListener("keydown", e => {
+      if (e.key === "Enter") document.getElementById("send").click();
+    });
+
+    // Extension du fichier selon le format réellement enregistré par le navigateur
+    function extFromMime(mime) {
+      if (mime.includes("mp4")) return "m4a";   // Safari
+      if (mime.includes("ogg")) return "ogg";   // Firefox
+      return "webm";                            // Chrome / Edge
+    }
+
+    // --- Enregistrement vocal ---
+    let recorder, chunks = [];
+    micBtn.onclick = async () => {
+      if (recorder && recorder.state === "recording") {
+        recorder.stop();
+        return;
+      }
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch (e) {
+        add("bot", "Accès au micro refusé.");
+        return;
+      }
+      recorder = new MediaRecorder(stream);
+      chunks = [];
+      recorder.ondataavailable = e => chunks.push(e.data);
+      recorder.onstop = async () => {
+        stream.getTracks().forEach(t => t.stop());
+        micBtn.classList.remove("rec");
+        micBtn.textContent = "🎤";
+
+        const mime = recorder.mimeType || "audio/webm";
+        const form = new FormData();
+        form.append("audio", new Blob(chunks, { type: mime }), `voice.${extFromMime(mime)}`);
+
+        const res = await fetch("/api/voice/stt", { method: "POST", body: form });
+        if (!res.ok) {
+          add("bot", "Erreur de reconnaissance vocale.");
+          return;
+        }
+        const data = await res.json();
+        if (data.text) sendMessage(data.text, true);
+        else add("bot", "Je n'ai rien entendu, réessayez.");
+      };
+      recorder.start();
+      micBtn.classList.add("rec");
+      micBtn.textContent = "⏹";
+    };
+  </script>
+</body>
+</html>
