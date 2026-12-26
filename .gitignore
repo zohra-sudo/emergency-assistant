@@ -31,3 +31,5 @@ Thumbs.db
 
 # Uploaded/generated data
 backend/uploads/
+backend/.venv/
+documents/processed/
