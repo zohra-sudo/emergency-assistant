@@ -1,6 +1,5 @@
 fastapi==0.115.6
 uvicorn[standard]==0.34.0
-pydantic-settings==2.7.0
 openai>=1.58.0
 edge-tts>=6.1.18
 python-multipart==0.0.20
@@ -44,7 +43,7 @@ langgraph-sdk==0.4.17
 langsmith==0.18.0
 meteorjson==3.13.0
 multidict==7.3.0
-numpy==2.5.5
+numpy==2.2.6
 ollama==0.6.5
 ormsgpack==1.13.1
 packaging==26.4
@@ -56,7 +55,7 @@ pydantic-settings==2.16.4
 pydantic_core==2.50.5
 pypdf==7.4.1
 python-dotenv==1.2.4
-pywin32==312
+# pywin32==312
 PyYAML==6.0.5
 qdrant-client==1.15.1
 requests==2.34.2
