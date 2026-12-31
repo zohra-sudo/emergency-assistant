@@ -24,7 +24,7 @@ QDRANT_URL = "http://qdrant:6333"
 
 OLLAMA_URL = os.getenv(
     "OLLAMA_URL",
-    "http://localhost:11434"
+    "http://host.docker.internal:11434"
 )
 
 QDRANT_URL = os.getenv(

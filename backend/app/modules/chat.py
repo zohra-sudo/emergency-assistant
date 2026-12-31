@@ -63,7 +63,12 @@ def chat(req: ChatRequest) -> ChatResponse:
     logger.info("Langue détectée : %s", language)
 
     # 2. Générer la réponse selon l'intention
-    if intent == "first_aid_question":
+    should_use_rag = intent in (
+        "first_aid_question",
+        "emergency_declaration"
+    )
+
+    if should_use_rag:
 
         try:
             logger.info("1. Début de la traduction")

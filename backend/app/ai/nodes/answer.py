@@ -18,6 +18,9 @@ RÈGLES STRICTES :
 - Si le contexte est insuffisant, indique-le clairement.
 - Ne confonds pas les différents scénarios médicaux.
 - En cas d'urgence, rappelle d'appeler les secours : 141, 15 ou 112.
+- Donne ensuite les consignes pertinentes présentes dans le contexte documentaire.
+- Utilise des phrases courtes, simples et directement compréhensibles.
+- Ne retarde jamais l'appel aux secours.
 
 Réponds UNIQUEMENT avec un objet JSON de cette forme :
 {

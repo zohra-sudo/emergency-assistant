@@ -1,4 +1,5 @@
 from langchain_qdrant import QdrantVectorStore
+from qdrant_client import models
 
 from ..ingestion.index_documents import get_embeddings, get_qdrant_client
 
