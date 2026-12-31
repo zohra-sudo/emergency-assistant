@@ -1,3 +1,4 @@
+import os
 import uuid
 
 from langchain_ollama import OllamaEmbeddings
@@ -9,9 +10,28 @@ from .chunk_documents import create_chunks
 # -----------------------------
 # Configuration
 # -----------------------------
+""" Pour le développement local
 OLLAMA_URL = "http://localhost:11434"
 
-QDRANT_URL = "http://localhost:6333"
+QDRANT_URL = "http://localhost:6333
+"""
+
+""" Pour le déploiement dans Docker Compose avec le réseau interne
+OLLAMA_URL = "http://host.docker.internal:11434"
+
+QDRANT_URL = "http://qdrant:6333"
+"""
+
+OLLAMA_URL = os.getenv(
+    "OLLAMA_URL",
+    "http://localhost:11434"
+)
+
+QDRANT_URL = os.getenv(
+    "QDRANT_URL",
+    "http://localhost:6333"
+)
+
 COLLECTION_NAME = "first_aid_knowledge"
 
 EMBEDDING_MODEL = "qwen3-embedding:0.6b"
@@ -94,7 +114,19 @@ def index_documents():
     client = None
 
     try:
+        client = get_qdrant_client()
+        # Vérifier si la collection existe déjà
+        if client.collection_exists(COLLECTION_NAME):
+            info = client.get_collection(COLLECTION_NAME)
 
+            if info.points_count > 0:
+                print(
+                    f"Collection déjà indexée : "
+                    f"{info.points_count} chunks."
+                )
+                print("Indexation ignorée.")
+                return
+            
         # 1. Récupérer les chunks
         chunks = create_chunks()
 
@@ -122,10 +154,8 @@ def index_documents():
                 f"au lieu de {VECTOR_SIZE}"
             )
 
-        # 3. Supprimer l'ancienne collection et en créer une nouvelle
-        client = get_qdrant_client()
 
-        # 4. Recréer la collection
+        # 4. Créer la collection s'elle n'existe pas
         create_collection_if_not_exists(client)
 
         # 5. Générer des IDs stables

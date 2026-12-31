@@ -1,17 +1,8 @@
-from langchain_ollama import OllamaEmbeddings
 from langchain_qdrant import QdrantVectorStore
-from qdrant_client import QdrantClient, models
 
 from ..ingestion.index_documents import get_embeddings, get_qdrant_client
 
-# -----------------------------
-# Configuration
-# -----------------------------
-OLLAMA_URL = "http://localhost:11434"
-QDRANT_URL = "http://localhost:6333"
 COLLECTION_NAME = "first_aid_knowledge"
-EMBEDDING_MODEL = "qwen3-embedding:0.6b"
-VECTOR_SIZE = 1024
 TOP_K = 8
 
 # -----------------------------
