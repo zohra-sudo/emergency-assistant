@@ -14,6 +14,12 @@ class Settings(BaseSettings):
     groq_api_key: str
     stt_model: str = "whisper-large-v3-turbo"
 
+    database_url: str = "postgresql+psycopg://najda:najda_dev@db:5432/najda"
+    jwt_secret: str
+    access_token_minutes: int = 15
+    refresh_token_days: int = 30
+    cookie_secure: bool = False
+
 
 @lru_cache
 def get_settings() -> Settings:

@@ -1,9 +1,22 @@
 services:
-  backend:
-    build: ./backend
-    env_file: ./.env
-    ports:
-      - "8000:8000"
+  db:
+    image: postgres:16-alpine
+    container_name: najda-db
+    environment:
+      POSTGRES_USER: najda
+      POSTGRES_PASSWORD: najda_dev   # à changer en production
+      POSTGRES_DB: najda
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U najda -d najda"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    # Décommente pour consulter la base avec DBeaver ou pgAdmin depuis ton PC :
+    # ports:
+    #   - "5432:5432"
 
   qdrant:
     image: qdrant/qdrant:latest
@@ -13,9 +26,28 @@ services:
       - "6334:6334"
     volumes:
       - qdrant_storage:/qdrant/storage
-    restart:
-      unless-stopped
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    env_file: ./.env
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+
+  frontend:
+    build: ./frontend        
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
 
 volumes:
+  pgdata:
   qdrant_storage:
     name: qdrant_storage
+
