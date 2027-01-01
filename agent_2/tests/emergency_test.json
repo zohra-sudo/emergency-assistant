@@ -1,0 +1,36 @@
+{
+  "report_id": "REP-001",
+  "conversation_id": "CONV-001",
+  "emergency_service": {
+    "code": "15",
+    "name": "SERVICE_MEDICAL"
+  },
+
+  "incident": {
+    "type": "MEDICAL_EMERGENCY",
+    "description": "Une personne a perdu connaissance",
+    "date": "2026-12-26T15:30:00Z"
+  },
+  "victims": [
+    {
+      "description": "Adulte",
+      "conscious": false,
+      "breathing": true,
+      "injuries": [],
+      "additional_information": null
+    }
+  ],
+  "location": {
+    "latitude": 35.7595,
+    "longitude": -5.8340,
+    "address": "Tanger, Maroc"
+  },
+  "reporter": {
+    "name": null,
+    "phone": null,
+    "relation": null
+  },
+  "additional_information": null,
+  "status": "PENDING",
+  "created_at": "2026-12-26T15:35:00Z"
+}

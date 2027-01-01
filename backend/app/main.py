@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from app.db import models  # noqa: F401  (enregistre les tables users et user_sessions)
 from app.db.session import Base, engine
 from app.modules import auth, chat, voice
+from app.modules.emergency_router import router as emergency_router
 
 
 @asynccontextmanager
@@ -29,6 +30,8 @@ app = FastAPI(title="Emergency Assistant", lifespan=lifespan)
 app.include_router(auth.router)
 app.include_router(chat.router)
 app.include_router(voice.router)
+
+app.include_router(emergency_router)
 
 
 @app.get("/health")

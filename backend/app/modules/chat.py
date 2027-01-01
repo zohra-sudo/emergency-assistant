@@ -1,7 +1,7 @@
 
 import logging
 import json
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field, model_validator
 
 from app.ai.nodes.understand import understand_and_reply
@@ -11,6 +11,9 @@ from app.ai.rag.rag_pipeline import run_rag
 from app.ai.safety.emergency import get_banner
 from app.storage import memory
 from app.integrations.mcp_client import get_mcp_tools
+
+from app.core.deps import get_optional_user
+from app.db.models import User
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -62,7 +65,12 @@ class ChatResponse(BaseModel):
 
 
 @router.post("", response_model=ChatResponse)
-async def chat(req: ChatRequest) -> ChatResponse:
+async def chat(
+    req: ChatRequest,
+    current_user: User | None = Depends(get_optional_user)
+) -> ChatResponse:
+    
+    
     logger.info("TYPE REQ : %s", type(req))
     logger.info("VALEUR REQ : %s", req)
 

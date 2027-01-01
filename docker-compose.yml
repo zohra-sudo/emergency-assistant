@@ -57,8 +57,19 @@ services:
     env_file:
       - .env
 
+  
+  agent_2:
+    build: ./agent_2
+    container_name: emergency_agent_2
+    ports:
+      - "8002:8000"
+    volumes:
+      - ./agent_2:/app
+    env_file:
+      - .env
+    restart: unless-stopped
+
 volumes:
   pgdata:
   qdrant_storage:
     name: qdrant_storage
-
