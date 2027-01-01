@@ -5,15 +5,15 @@ from typing import Any
 logger = logging.getLogger("uvicorn.error")
 
 
-# États possibles du processus d'urgence.
+# États possibles du processus d'urgence
 COLLECTING = "COLLECTING"
 AWAITING_CONFIRMATION = "AWAITING_CONFIRMATION"
 SENT = "SENT"
 CANCELLED = "CANCELLED"
 
 
-# Stockage temporaire des processus d'urgence.
-# Chaque processus est associé à un utilisateur et une conversation.
+# Stockage temporaire des processus d'urgence
+# Chaque processus est associé à un utilisateur et une conversation
 _emergency_flows: dict[tuple[str, str], dict[str, Any]] = {}
 
 
@@ -42,7 +42,11 @@ def start_emergency_flow(
 
     _emergency_flows[key] = flow
 
-    logger.info("Processus d'urgence démarré.")
+    logger.info(
+        "Processus d'urgence démarré pour user=%s conversation=%s",
+        user_id,
+        session_id
+    )
 
     return flow
 
@@ -84,7 +88,9 @@ def save_pending_report(
     flow["report"] = report
     flow["status"] = AWAITING_CONFIRMATION
 
-    logger.info("Rapport prêt, en attente de confirmation.")
+    logger.info(
+        "Rapport prêt, en attente de confirmation."
+    )
 
     return flow
 
@@ -102,7 +108,9 @@ def mark_report_sent(
     flow = _emergency_flows.get(key)
 
     if flow is None:
-        raise ValueError("Aucun processus d'urgence trouvé.")
+        raise ValueError(
+            "Aucun processus d'urgence trouvé."
+        )
 
     if flow["status"] != AWAITING_CONFIRMATION:
         raise ValueError(
@@ -112,7 +120,9 @@ def mark_report_sent(
     flow["status"] = SENT
     flow["agent2_result"] = agent2_result
 
-    logger.info("Traitement du rapport terminé par Agent 2.")
+    logger.info(
+        "Traitement du rapport terminé par Agent 2."
+    )
 
     return flow
 
@@ -129,7 +139,9 @@ def cancel_emergency_flow(
     flow = _emergency_flows.get(key)
 
     if flow is None:
-        raise ValueError("Aucun processus d'urgence trouvé.")
+        raise ValueError(
+            "Aucun processus d'urgence trouvé."
+        )
 
     if flow["status"] == SENT:
         raise ValueError(
@@ -139,6 +151,8 @@ def cancel_emergency_flow(
     flow["status"] = CANCELLED
     flow["report"] = None
 
-    logger.info("Processus d'urgence annulé.")
+    logger.info(
+        "Processus d'urgence annulé."
+    )
 
     return flow

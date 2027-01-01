@@ -1,19 +1,34 @@
-
-import logging
 import json
-from fastapi import APIRouter, Depends
+import logging
+
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, model_validator
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
 from app.ai.nodes.understand import understand_and_reply
 from app.ai.nodes.answer import answer_with_context
 from app.ai.nodes.translate import translate_query_to_french
 from app.ai.rag.rag_pipeline import run_rag
 from app.ai.safety.emergency import get_banner
-from app.storage import memory
+from app.core.deps import get_optional_user  # vérifier le nom dans deps.py
+from app.db.session import get_db
 from app.integrations.mcp_client import get_mcp_tools
+from app.modules.conversations import get_owned, load_messages, save_exchange
+from app.storage import memory
 
 from app.core.deps import get_optional_user
 from app.db.models import User
+
+from app.integrations.emergency_extractor import extract_emergency_data
+
+from app.integrations.emergency_flow import (
+    COLLECTING,
+    AWAITING_CONFIRMATION,
+    start_emergency_flow,
+    get_emergency_flow,
+    save_pending_report,
+)
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -25,22 +40,19 @@ class ChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=2000)
     latitude: float | None = None
     longitude: float | None = None
+    conversation_id: str | None = None  # utilisateurs connectés
 
     @model_validator(mode="after")
     def validate_coordinates(self):
         if (self.latitude is None) != (self.longitude is None):
-            raise ValueError(
-                "La latitude et la longitude doivent être fournies ensemble."
-            )
-
+            raise ValueError("La latitude et la longitude doivent être fournies ensemble.")
         if self.latitude is not None:
             if not -90 <= self.latitude <= 90:
                 raise ValueError("Latitude invalide.")
-
             if not -180 <= self.longitude <= 180:
                 raise ValueError("Longitude invalide.")
-
         return self
+
 
 class PlaceResponse(BaseModel):
     name: str
@@ -51,7 +63,6 @@ class PlaceResponse(BaseModel):
     map_url: str | None = None
     phone: str | None = None
     opening_hours: str | None = None
-    
 
 
 class ChatResponse(BaseModel):
@@ -62,31 +73,50 @@ class ChatResponse(BaseModel):
     scenario: str
     language: str
     places: list[PlaceResponse] = Field(default_factory=list)
+    conversation_id: str | None = None
 
 
 @router.post("", response_model=ChatResponse)
 async def chat(
     req: ChatRequest,
-    current_user: User | None = Depends(get_optional_user)
+    request: Request,
+    user=Depends(get_optional_user),
+    db: Session = Depends(get_db),
 ) -> ChatResponse:
-    
-    
-    logger.info("TYPE REQ : %s", type(req))
-    logger.info("VALEUR REQ : %s", req)
 
+    # Jeton envoyé mais refusé : le frontend doit le renouveler
+    if user is None and request.headers.get("authorization"):
+        raise HTTPException(401, "Session expirée")
 
-    first = memory.is_first_message(req.session_id)
+    # 0. Historique : base de données si connecté, mémoire sinon
+    user_id = user.id if user else None
+    conversation_id = req.conversation_id if user else None
 
-    # 1. Comprendre le message de l'utilisateur
+    if user is None:
+        first = memory.is_first_message(req.session_id)
+        history = memory.get_history(req.session_id)
+    else:
+        first = conversation_id is None
+        history = []
+        if conversation_id:
+            try:
+                get_owned(db, conversation_id, user_id)  # 404 si pas la sienne
+                history = [
+                    {
+                        "role": "user" if m.sender_type == "USER" else "assistant",
+                        "content": m.content,
+                    }
+                    for m in load_messages(db, conversation_id)[-20:]
+                ]
+            except SQLAlchemyError:
+                db.rollback()
+                logger.exception("Lecture de l'historique impossible")
+
+    # 1. Comprendre le message
     try:
-        result = understand_and_reply(
-            memory.get_history(req.session_id),
-            req.message
-        )
-
+        result = understand_and_reply(history, req.message)
     except Exception:
         logger.exception("Erreur lors de la compréhension du message")
-
         result = {
             "intent": "other",
             "scenario": "inconnu",
@@ -99,55 +129,24 @@ async def chat(
 
     intent = result["intent"]
     language = result["language"]
-    logger.info("INTENT : %s", result["intent"])
-    logger.info("SCENARIO : %s", result["scenario"])
-    logger.info("LANGUAGE : %s", result["language"])
-    logger.info("SERVICE CATEGORY : %s", result.get("service_category"))
-    logger.info("========== DEBUG CHAT ==========")
-    logger.info("Message utilisateur : %s", req.message)
-    logger.info("Intention détectée : %s", intent)
-    logger.info("Langue détectée : %s", language)
+    logger.info("Intention : %s | Scénario : %s | Langue : %s",
+                intent, result["scenario"], language)
 
     places_data = []
+
     # 2. Générer la réponse selon l'intention
-    should_use_rag = intent in (
-        "first_aid_question",
-        "emergency_declaration"
-    )
-
-    if should_use_rag:
-
+    if intent in ("first_aid_question", "emergency_declaration"):
         try:
-            logger.info("1. Début de la traduction")
-            # 1. Traduire la question si elle est en arabe ou en darija
             retrieval_question = translate_query_to_french(
-                question=req.message,
-                language=language
-            )
-
-            logger.info("2. Question traduite : %s", retrieval_question)
-            logger.info("3. Début de la recherche Qdrant")
-
-            # 2. Effectuer la recherche avec la question française
+                question=req.message, language=language)
             rag_result = run_rag(retrieval_question)
-
-            logger.info("4. Recherche RAG terminée")
             logger.info("Sources récupérées : %s", rag_result.get("sources"))
-
-            logger.info("5. Début de la génération de réponse")
-
-            # 3. Génération de la réponse à partir du contexte récupéré
             reply = answer_with_context(
                 question=req.message,
                 context=rag_result["context"],
-                language=language
-            )
-
-            logger.info("6. Réponse générée")
-
+                language=language)
         except Exception:
             logger.exception("Erreur lors de l'exécution du RAG")
-
             reply = (
                 "Je ne parviens pas à consulter les informations "
                 "nécessaires pour répondre. "
@@ -156,68 +155,32 @@ async def chat(
             )
 
     elif intent == "find_medical_service":
-
         service_category = result.get("service_category")
 
-        if req.latitude is None or req.longitude is None:
-            reply = (
-                "Pour rechercher les services à proximité, "
-                "veuillez autoriser le partage de votre position."
-            )
-
+        if req.latitude is None:
+            reply = ("Pour rechercher les services à proximité, "
+                     "veuillez autoriser le partage de votre position.")
         elif not service_category:
             reply = "Quel type de service recherchez-vous ?"
-
         else:
             try:
-                logger.info("Début de la recherche MCP")
-                logger.info("Catégorie recherchée : %s", service_category)
-                logger.info(
-                    "Coordonnées : latitude=%s, longitude=%s",
-                    req.latitude,
-                    req.longitude
-                )
-
-                # Récupérer les outils disponibles
                 tools = await get_mcp_tools()
-
-                # Identifier l'outil de recherche à proximité
                 nearby_tool = next(
-                    (
-                        tool for tool in tools
-                        if tool.name == "search_nearby_places"
-                    ),
-                    None
-                )
-
+                    (t for t in tools if t.name == "search_nearby_places"), None)
                 if nearby_tool is None:
-                    raise RuntimeError(
-                        "Outil search_nearby_places introuvable."
-                    )
+                    raise RuntimeError("Outil search_nearby_places introuvable.")
 
-                # Appeler le serveur MCP
                 nearby_result = await nearby_tool.ainvoke({
                     "latitude": req.latitude,
                     "longitude": req.longitude,
                     "category": service_category,
                     "radius": 3000,
-                    "limit": 10
+                    "limit": 10,
                 })
-
-                logger.info("RESULTAT MCP : %s", nearby_result)
-                logger.info("TYPE RESULTAT MCP : %s", type(nearby_result))
-
-                # Réponse temporaire pour vérifier l'appel MCP
-                # Extraire le contenu JSON retourné par MCP
                 mcp_text = next(
-                    (
-                        item["text"]
-                        for item in nearby_result
-                        if isinstance(item, dict) and item.get("type") == "text"
-                    ),
-                    None
-                )
-
+                    (item["text"] for item in nearby_result
+                     if isinstance(item, dict) and item.get("type") == "text"),
+                    None)
                 if not mcp_text:
                     raise ValueError("Aucun contenu reçu du serveur MCP.")
 
@@ -226,48 +189,37 @@ async def chat(
 
                 if not data.get("success"):
                     reply = "La recherche des établissements a échoué."
-
+                elif not places_data:
+                    reply = ("Aucun établissement correspondant n'a été trouvé "
+                             "dans un rayon de 3 km.")
                 else:
-                    places = data.get("places", [])
-                    count = data.get("count", len(places))
-
-                    if not places:
-                        reply = (
-                            "Aucun établissement correspondant n'a été trouvé "
-                            "dans un rayon de 3 km."
-                        )
-
-                    else:
-                        
-                        reply = (
-                            f"J'ai trouvé {count} établissement(s) "
-                            f"correspondant(s) à votre recherche. "
-                            "Voici les établissements à proximité :"
-                        )
+                    count = data.get("count", len(places_data))
+                    reply = (f"J'ai trouvé {count} établissement(s) correspondant(s) "
+                             "à votre recherche. Voici les établissements à proximité :")
             except Exception:
                 logger.exception("Erreur lors de la recherche MCP")
-
-                reply = (
-                    "Je ne parviens pas à rechercher les services "
-                    "à proximité pour le moment. "
-                    "En cas d'urgence, contactez les secours."
-                )
+                reply = ("Je ne parviens pas à rechercher les services à proximité "
+                         "pour le moment. En cas d'urgence, contactez les secours.")
 
     else:
         reply = result["reply"]
 
-    # 3. Afficher le bandeau au premier message
-    # ou à chaque déclaration explicite d'urgence
-    banner = (
-        get_banner(language)
-        if first or intent == "emergency_declaration"
-        else None
-    )
+    # 3. Bandeau au premier message ou à chaque déclaration d'urgence
+    banner = (get_banner(language)
+              if first or intent == "emergency_declaration" else None)
 
-    # 4. Sauvegarder l'échange dans l'historique
-    memory.add_exchange(req.session_id, req.message, reply)
+    # 4. Sauvegarder l'échange
+    if user is None:
+        memory.add_exchange(req.session_id, req.message, reply)
+    else:
+        try:
+            conversation_id = save_exchange(
+                db, user_id, conversation_id, req.message, reply, language,
+                meta={"places": places_data} if places_data else None)
+        except SQLAlchemyError:
+            db.rollback()
+            logger.exception("Enregistrement de l'échange impossible")
 
-    # 5. Préparer le texte destiné à la synthèse vocale
     speak_text = f"{banner} {reply}" if banner else reply
 
     return ChatResponse(
@@ -278,4 +230,6 @@ async def chat(
         scenario=result["scenario"],
         language=language,
         places=places_data,
+        conversation_id=conversation_id,
+        
     )
