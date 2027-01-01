@@ -1,7 +1,11 @@
 {
   "report_id": "REP-001",
   "conversation_id": "CONV-001",
-  "emergency_service": null,
+  "emergency_service": {
+    "code": "15",
+    "name": "SERVICE_MEDICAL"
+  },
+
   "incident": {
     "type": "MEDICAL_EMERGENCY",
     "description": "Une personne a perdu connaissance",
