@@ -1,0 +1,14 @@
+.layout { display: flex; height: 100vh; }
+.layout > main { flex: 1; min-width: 0; overflow-y: auto; }
+.sidebar { width: 260px; flex-shrink: 0; display: flex; flex-direction: column;
+  background: #0b5d5b; color: #fff; padding: 12px; box-sizing: border-box; }
+.sidebar-top { display: flex; gap: 8px; }
+.sidebar button, .sidebar-toggle { background: none; border: 0; color: inherit; cursor: pointer; font: inherit; }
+.sidebar .sidebar-new { flex: 1; border: 1px solid #ffffff66; border-radius: 8px; padding: 8px; }
+.sidebar ul { list-style: none; margin: 12px 0 0; padding: 0; overflow-y: auto; }
+.sidebar li button { width: 100%; text-align: left; padding: 8px; border-radius: 8px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sidebar li button:hover, .sidebar li button.active { background: #ffffff26; }
+.sidebar-info { opacity: 0.8; font-size: 0.9rem; }
+.sidebar-toggle { align-self: flex-start; color: #0b5d5b; font-size: 1.5rem; padding: 10px; }
+.layout-main { flex: 1; min-width: 0; overflow-y: auto; }

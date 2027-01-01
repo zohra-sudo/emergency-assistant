@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { apiFetch, useAuth } from "./auth";
 import NearbyPlaces from "./components/NearbyPlaces";
+import Sidebar from "./components/Sidebar";
 
 type Status = "idle" | "listening" | "thinking" | "speaking";
 type Msg = {
@@ -29,6 +30,12 @@ type ChatRes = {
   intent: string;
   scenario: string;
   language: string;
+  places?: Place[];
+  conversation_id?: string | null;
+};
+type StoredMsg = {
+  sender_type: "USER" | "AGENT";
+  content: string;
   places?: Place[];
 };
 
@@ -64,33 +71,22 @@ export default function App() {
   const [autoSpeak, setAutoSpeak] = useState(true);
   const [geo, setGeo] = useState<Geo>({ state: "pending" });
   const [copied, setCopied] = useState(false);
+  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   const { user, logout, leaveGuest } = useAuth();
 
-
   const sessionId = useRef(crypto.randomUUID?.() ?? String(Math.random()).slice(2));
+  // ref : toujours à jour, même depuis l'enregistrement vocal
+  const conversationRef = useRef<string | null>(null);
   const nextId = useRef(1);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const recRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const endRef = useRef<HTMLDivElement | null>(null);
 
-  const push = (
-    role: Msg["role"],
-    t: string,
-    tag?: string,
-    places?: Place[]
-  ) =>
-    setMsgs((m) => [
-      ...m,
-      {
-        id: nextId.current++,
-        role,
-        text: t,
-        tag,
-        places,
-      },
-    ]);
+  const push = (role: Msg["role"], t: string, tag?: string, places?: Place[]) =>
+    setMsgs((m) => [...m, { id: nextId.current++, role, text: t, tag, places }]);
 
   // Géolocalisation dès l'ouverture : le témoin peut dicter ses coordonnées au SAMU
   const locate = () => {
@@ -120,13 +116,56 @@ export default function App() {
     audioRef.current = null;
   };
 
+  const selectConversation = (id: string | null) => {
+    conversationRef.current = id;
+    setConversationId(id);
+  };
+
+  const busy = status === "thinking" || status === "listening";
+
+  const newChat = () => {
+    if (busy) return;
+    stopAudio();
+    setStatus("idle");
+    selectConversation(null);
+    setMsgs([]);
+  };
+
+  const openChat = async (id: string) => {
+    if (busy) return;
+    stopAudio();
+    setStatus("thinking");
+    try {
+      const r = await apiFetch(`/api/conversations/${id}`);
+      if (!r.ok) throw new Error();
+      const d: { messages: StoredMsg[] } = await r.json();
+      selectConversation(id);
+      setMsgs(
+        d.messages.map((m) => ({
+          id: nextId.current++,
+          role: m.sender_type === "USER" ? "user" : "bot",
+          text: m.content,
+          places: m.places,
+        }))
+      );
+    } catch {
+      push("alert", "Impossible d'ouvrir cette conversation.");
+    }
+    setStatus("idle");
+  };
+
+  const handleLogout = () => {
+    stopAudio();
+    selectConversation(null);
+    setMsgs([]);
+    logout();
+  };
+
   const speak = async (t: string) => {
     stopAudio();
     setStatus("speaking");
     try {
-
       const r = await apiFetch("/api/voice/tts", {
-
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: t }),
@@ -151,18 +190,26 @@ export default function App() {
     push("user", t);
     setStatus("thinking");
     try {
-
-      const r = await fetch("/api/chat", {
+      // apiFetch ajoute le jeton pour un utilisateur connecté
+      const r = await apiFetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ session_id: sessionId.current, message: t, latitude: geo.state === "ok" ? geo.lat : null, longitude: geo.state === "ok" ? geo.lng : null,
+        body: JSON.stringify({
+          session_id: sessionId.current,
+          message: t,
+          latitude: geo.state === "ok" ? geo.lat : null,
+          longitude: geo.state === "ok" ? geo.lng : null,
+          conversation_id: user ? conversationRef.current : null,
         }),
-
       });
       if (!r.ok) throw new Error();
       const d: ChatRes = await r.json();
+      if (d.conversation_id) {
+        selectConversation(d.conversation_id);
+        setRefreshKey((k) => k + 1);
+      }
       if (d.banner) push("alert", d.banner);
-      push("bot",d.reply,SCENARIOS[d.scenario],d.places ?? []);
+      push("bot", d.reply, SCENARIOS[d.scenario], d.places ?? []);
       if (spoken || autoSpeak) await speak(d.speak_text);
       else setStatus("idle");
     } catch {
@@ -193,9 +240,7 @@ export default function App() {
       const form = new FormData();
       form.append("audio", new Blob(chunksRef.current, { type: mime }), `voice.${ext}`);
       try {
-
         const r = await apiFetch("/api/voice/stt", { method: "POST", body: form });
-
         if (!r.ok) throw new Error();
         const d: { text: string } = await r.json();
         if (d.text) await send(d.text, true);
@@ -220,7 +265,7 @@ export default function App() {
     send(t);
   };
 
-  return (
+  const page = (
     <div className="app" data-status={status}>
       <header className="top">
         <div className="brand">
@@ -247,15 +292,9 @@ export default function App() {
             <span className="coords" dir="ltr">
               {geo.lat.toFixed(5)}, {geo.lng.toFixed(5)}
             </span>
-            <span className="acc">
-              précision ± {Math.round(geo.acc)} m
-            </span>
-            <button onClick={locate}>
-              Actualiser ma position
-            </button>
-            <button onClick={copyCoords}>
-              {copied ? "Copié" : "Copier"}
-            </button>
+            <span className="acc">précision ± {Math.round(geo.acc)} m</span>
+            <button onClick={locate}>Actualiser ma position</button>
+            <button onClick={copyCoords}>{copied ? "Copié" : "Copier"}</button>
           </>
         )}
       </div>
@@ -276,14 +315,9 @@ export default function App() {
 
         {msgs.map((m) => (
           <article key={m.id} className={`msg ${m.role}`}>
-            {m.role === "alert" && (
-              <span className="sign" aria-hidden="true">!</span>
-            )}
-
+            {m.role === "alert" && <span className="sign" aria-hidden="true">!</span>}
             {m.tag && <span className="tag">{m.tag}</span>}
-
             <p dir="auto">{m.text}</p>
-
             {m.role === "bot" && m.places && m.places.length > 0 && (
               <NearbyPlaces places={m.places} />
             )}
@@ -335,7 +369,7 @@ export default function App() {
           {user ? (
             <>
               <span>{user.full_name}</span>
-              <button onClick={logout}>Se déconnecter</button>
+              <button onClick={handleLogout}>Se déconnecter</button>
             </>
           ) : (
             <>
@@ -344,8 +378,17 @@ export default function App() {
             </>
           )}
         </div>
-
       </footer>
+    </div>
+  );
+
+  // Les invités gardent la page actuelle, sans barre latérale
+  if (!user) return page;
+
+  return (
+    <div className="layout">
+      <Sidebar activeId={conversationId} refreshKey={refreshKey} onSelect={openChat} onNew={newChat} />
+      <div className="layout-main">{page}</div>
     </div>
   );
 }
