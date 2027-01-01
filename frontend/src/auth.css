@@ -1,0 +1,20 @@
+.auth { max-width: 760px; height: 100%; margin: 0 auto; display: flex; flex-direction: column; background: var(--paper); border-inline: 1px solid var(--line); }
+.auth-body { flex: 1; overflow-y: auto; padding: 28px 18px; }
+.auth h1 { margin: 0 0 6px; font-family: var(--font-display); font-weight: 800; font-size: 34px; line-height: 1.05; }
+.auth .sub { margin: 0 0 20px; max-width: 42ch; }
+.auth form { display: flex; flex-direction: column; gap: 12px; max-width: 440px; }
+.auth label { display: flex; flex-direction: column; gap: 4px; font-weight: 700; font-size: 15px; }
+.auth input { padding: 12px 14px; border: 2px solid var(--line); border-radius: 12px; font: inherit; font-weight: 400; background: #fff; color: var(--ink); }
+.auth input:focus { border-color: var(--teal); outline: none; }
+.auth small { margin-top: -6px; opacity: .7; }
+.auth .primary { padding: 14px; border: 0; border-radius: 12px; background: var(--teal); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.auth .primary:disabled { opacity: .5; cursor: default; }
+.auth .switch { padding: 0; border: 0; background: none; color: var(--teal-deep); font: inherit; font-weight: 700; text-decoration: underline; text-align: start; cursor: pointer; }
+.auth .error { margin: 0; padding: 10px 12px; background: var(--signal-soft); border: 1.5px solid var(--signal); border-radius: 8px; font-weight: 700; }
+.auth .guest { margin-top: 26px; padding: 14px 18px; background: #fff; border: 2px solid var(--ink); border-radius: 6px 18px 6px 18px; font: inherit; font-weight: 700; cursor: pointer; }
+.auth .guest:active { background: var(--mint); }
+
+.splash { height: 100%; display: grid; place-items: center; font-family: var(--font-display); font-weight: 800; font-size: 28px; color: var(--teal); }
+
+.account { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; font-size: 14px; }
+.account button { padding: 0; border: 0; background: none; color: var(--teal-deep); font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }

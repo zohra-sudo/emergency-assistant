@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { apiFetch, useAuth } from "./auth";
 
 type Status = "idle" | "listening" | "thinking" | "speaking";
 type Msg = { id: number; role: "user" | "bot" | "alert"; text: string; tag?: string };
@@ -44,6 +45,7 @@ export default function App() {
   const [autoSpeak, setAutoSpeak] = useState(true);
   const [geo, setGeo] = useState<Geo>({ state: "pending" });
   const [copied, setCopied] = useState(false);
+  const { user, logout, leaveGuest } = useAuth();
 
   const sessionId = useRef(crypto.randomUUID?.() ?? String(Math.random()).slice(2));
   const nextId = useRef(1);
@@ -87,7 +89,7 @@ export default function App() {
     stopAudio();
     setStatus("speaking");
     try {
-      const r = await fetch("/api/voice/tts", {
+      const r = await apiFetch("/api/voice/tts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: t }),
@@ -112,7 +114,7 @@ export default function App() {
     push("user", t);
     setStatus("thinking");
     try {
-      const r = await fetch("/api/chat", {
+      const r = await apiFetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ session_id: sessionId.current, message: t }),
@@ -151,7 +153,7 @@ export default function App() {
       const form = new FormData();
       form.append("audio", new Blob(chunksRef.current, { type: mime }), `voice.${ext}`);
       try {
-        const r = await fetch("/api/voice/stt", { method: "POST", body: form });
+        const r = await apiFetch("/api/voice/stt", { method: "POST", body: form });
         if (!r.ok) throw new Error();
         const d: { text: string } = await r.json();
         if (d.text) await send(d.text, true);
@@ -271,6 +273,19 @@ export default function App() {
           <input type="checkbox" checked={autoSpeak} onChange={(e) => setAutoSpeak(e.target.checked)} />
           Lire les réponses à voix haute
         </label>
+        <div className="account">
+          {user ? (
+            <>
+              <span>{user.full_name}</span>
+              <button onClick={logout}>Se déconnecter</button>
+            </>
+          ) : (
+            <>
+              <span>Mode sans compte</span>
+              <button onClick={leaveGuest}>Se connecter</button>
+            </>
+          )}
+        </div>
       </footer>
     </div>
   );
