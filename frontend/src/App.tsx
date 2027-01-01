@@ -1,9 +1,27 @@
 import { useEffect, useRef, useState } from "react";
+
 import { apiFetch, useAuth } from "./auth";
+import NearbyPlaces from "./components/NearbyPlaces";
 
 type Status = "idle" | "listening" | "thinking" | "speaking";
-type Msg = { id: number; role: "user" | "bot" | "alert"; text: string; tag?: string };
+type Msg = {
+  id: number;
+  role: "user" | "bot" | "alert";
+  text: string;
+  tag?: string;
+  places?: Place[];
+};
 type Geo = { state: "pending" } | { state: "denied" } | { state: "ok"; lat: number; lng: number; acc: number };
+type Place = {
+  name: string;
+  latitude: number;
+  longitude: number;
+  address?: string | null;
+  distance_km?: number | null;
+  map_url?: string | null;
+  phone?: string | null;
+  opening_hours?: string | null;
+};
 type ChatRes = {
   reply: string;
   banner: string | null;
@@ -11,6 +29,7 @@ type ChatRes = {
   intent: string;
   scenario: string;
   language: string;
+  places?: Place[];
 };
 
 const SCENARIOS: Record<string, string> = {
@@ -45,7 +64,9 @@ export default function App() {
   const [autoSpeak, setAutoSpeak] = useState(true);
   const [geo, setGeo] = useState<Geo>({ state: "pending" });
   const [copied, setCopied] = useState(false);
+
   const { user, logout, leaveGuest } = useAuth();
+
 
   const sessionId = useRef(crypto.randomUUID?.() ?? String(Math.random()).slice(2));
   const nextId = useRef(1);
@@ -54,8 +75,22 @@ export default function App() {
   const chunksRef = useRef<Blob[]>([]);
   const endRef = useRef<HTMLDivElement | null>(null);
 
-  const push = (role: Msg["role"], t: string, tag?: string) =>
-    setMsgs((m) => [...m, { id: nextId.current++, role, text: t, tag }]);
+  const push = (
+    role: Msg["role"],
+    t: string,
+    tag?: string,
+    places?: Place[]
+  ) =>
+    setMsgs((m) => [
+      ...m,
+      {
+        id: nextId.current++,
+        role,
+        text: t,
+        tag,
+        places,
+      },
+    ]);
 
   // Géolocalisation dès l'ouverture : le témoin peut dicter ses coordonnées au SAMU
   const locate = () => {
@@ -89,7 +124,9 @@ export default function App() {
     stopAudio();
     setStatus("speaking");
     try {
+
       const r = await apiFetch("/api/voice/tts", {
+
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: t }),
@@ -114,15 +151,18 @@ export default function App() {
     push("user", t);
     setStatus("thinking");
     try {
-      const r = await apiFetch("/api/chat", {
+
+      const r = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ session_id: sessionId.current, message: t }),
+        body: JSON.stringify({ session_id: sessionId.current, message: t, latitude: geo.state === "ok" ? geo.lat : null, longitude: geo.state === "ok" ? geo.lng : null,
+        }),
+
       });
       if (!r.ok) throw new Error();
       const d: ChatRes = await r.json();
       if (d.banner) push("alert", d.banner);
-      push("bot", d.reply, SCENARIOS[d.scenario]);
+      push("bot",d.reply,SCENARIOS[d.scenario],d.places ?? []);
       if (spoken || autoSpeak) await speak(d.speak_text);
       else setStatus("idle");
     } catch {
@@ -153,7 +193,9 @@ export default function App() {
       const form = new FormData();
       form.append("audio", new Blob(chunksRef.current, { type: mime }), `voice.${ext}`);
       try {
+
         const r = await apiFetch("/api/voice/stt", { method: "POST", body: form });
+
         if (!r.ok) throw new Error();
         const d: { text: string } = await r.json();
         if (d.text) await send(d.text, true);
@@ -205,8 +247,15 @@ export default function App() {
             <span className="coords" dir="ltr">
               {geo.lat.toFixed(5)}, {geo.lng.toFixed(5)}
             </span>
-            <span className="acc">précision ± {Math.round(geo.acc)} m</span>
-            <button onClick={copyCoords}>{copied ? "Copié" : "Copier"}</button>
+            <span className="acc">
+              précision ± {Math.round(geo.acc)} m
+            </span>
+            <button onClick={locate}>
+              Actualiser ma position
+            </button>
+            <button onClick={copyCoords}>
+              {copied ? "Copié" : "Copier"}
+            </button>
           </>
         )}
       </div>
@@ -227,9 +276,17 @@ export default function App() {
 
         {msgs.map((m) => (
           <article key={m.id} className={`msg ${m.role}`}>
-            {m.role === "alert" && <span className="sign" aria-hidden="true">!</span>}
+            {m.role === "alert" && (
+              <span className="sign" aria-hidden="true">!</span>
+            )}
+
             {m.tag && <span className="tag">{m.tag}</span>}
+
             <p dir="auto">{m.text}</p>
+
+            {m.role === "bot" && m.places && m.places.length > 0 && (
+              <NearbyPlaces places={m.places} />
+            )}
           </article>
         ))}
         {status === "thinking" && <div className="typing" aria-label="Najda réfléchit"><i /><i /><i /></div>}
@@ -273,6 +330,7 @@ export default function App() {
           <input type="checkbox" checked={autoSpeak} onChange={(e) => setAutoSpeak(e.target.checked)} />
           Lire les réponses à voix haute
         </label>
+
         <div className="account">
           {user ? (
             <>
@@ -286,6 +344,7 @@ export default function App() {
             </>
           )}
         </div>
+
       </footer>
     </div>
   );
